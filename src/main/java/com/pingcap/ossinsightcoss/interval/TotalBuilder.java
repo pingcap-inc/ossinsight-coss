@@ -34,7 +34,7 @@ public class TotalBuilder {
         if (refreshRepoNameStack.isEmpty()) {
             refreshRepoNameStack.addAll(
                     cossInvestRepository.findAll().stream()
-                            .filter(o -> o.getHasGithub() && o.getHasRepo())
+                            .filter(o -> Boolean.TRUE.equals(o.getHasGithub()) && Boolean.TRUE.equals(o.getHasRepo()))
                             .map(COSSInvestBean::getGithubName)
                             .collect(Collectors.toSet())
             );

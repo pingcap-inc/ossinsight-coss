@@ -14,75 +14,158 @@
 
 package com.pingcap.ossinsightcoss.util;
 
-import com.pingcap.ossinsightcoss.dao.BTrackedBean;
+import com.pingcap.ossinsightcoss.Config;
 import com.pingcap.ossinsightcoss.dao.COSSInvestBean;
-import com.pingcap.ossinsightcoss.dao.COSSInvestRepository;
+import jakarta.annotation.PostConstruct;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVParser;
+import org.apache.commons.csv.CSVRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
-import java.text.SimpleDateFormat;
+import java.nio.charset.StandardCharsets;
+import java.time.ZoneId;
+import java.util.Date;
+import java.time.LocalDateTime;
 import java.time.Year;
+import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 
-/**
- * ConvertUtil
- *
- * @author Icemap
- * @date 2022/10/20
- */
 @Component
 public class ConvertUtil {
+    private static final Logger LOG = LoggerFactory.getLogger(ConvertUtil.class);
+    private static final List<String> HEADER = List.of("id", "company", "repository", "stage",
+            "round_size", "year", "month", "lead_investor", "has_repo", "has_github",
+            "github_name", "date", "link");
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
+            .withResolverStyle(ResolverStyle.STRICT);
+
     @Autowired
-    FileUtil fileUtil;
-    @Autowired
-    COSSInvestRepository cossInvestRepository;
+    Config config;
 
-    private static final int DATA_LENGTH = 13;
+    private List<COSSInvestBean> investments;
 
-    public COSSInvestBean convertFromCSV (String csvLine) throws Exception {
-        // "id","company","repository","stage","round_size","year","month","lead_investor","has_repo","has_github","github_name","date","link"
-        // "1","Acryl Data","https://github.com/datahub-project/datahub","Seed","9","2021","6","8VC","1","1","datahub-project/datahub","1/6/2021 00:00:00","https://techcrunch.com/2021/06/23/acryl-data-commercializing-linkedins-metadata-tool-datahub-emerges-from-stealth-with-9m-from-8vc-linkedin-and-insight/"
-        COSSInvestBean result = new COSSInvestBean();
-
-        String[] params = csvLine.split("\",\"");
-        if (params.length != 0) {
-            params[0] = params[0].substring(1);
-            params[params.length - 1] = params[params.length - 1]
-                    .substring(0, params[params.length - 1].length() - 1);
+    @PostConstruct
+    void loadInvestments() {
+        try (Reader in = new InputStreamReader(
+                new ClassPathResource(config.getTablePath()).getInputStream(), StandardCharsets.UTF_8.newDecoder())) {
+            investments = parseDataset(in);
+        } catch (IOException | UncheckedIOException e) {
+            LOG.error("Funding CSV could not be read. Funding import is disabled.");
+        } catch (IllegalArgumentException e) {
+            LOG.error("Funding import is disabled. {}", e.getMessage());
         }
-
-        if (params.length != DATA_LENGTH) {
-            throw new Exception("data error");
-        }
-
-        result.setId(Integer.parseInt(params[0]));
-        result.setCompany(params[1]);
-        result.setRepository(params[2]);
-        result.setStage(COSSInvestBean.Stage.valueOf(params[3]));
-        result.setRoundSize(new BigDecimal(params[4]));
-        result.setYear(Year.parse(params[5]));
-        result.setMonth(Integer.parseInt(params[6]));
-        result.setLeadInvestor(params[7]);
-        result.setHasRepo(Integer.parseInt(params[8]) == 1);
-        result.setHasGithub(Integer.parseInt(params[9]) == 1);
-        result.setGithubName(params[10]);
-        // SimpleDateFormat is not thread-safe, and this is also called from the /config endpoint
-        result.setDate(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss").parse(params[11]));
-        result.setLink(params[12]);
-
-        return result;
     }
 
-    public List<COSSInvestBean> readCOSSInvestBean() throws Exception {
-        List<String> cossCSVList = fileUtil.readCOSSInvest();
-        List<COSSInvestBean> beanList = new ArrayList<>();
-
-        for (String line: cossCSVList) {
-            beanList.add(convertFromCSV(line));
+    public List<COSSInvestBean> readCOSSInvestBean() {
+        if (investments == null) {
+            throw new FundingDataUnavailable();
         }
+        return investments;
+    }
 
-        return beanList;
+    public static final class FundingDataUnavailable extends IllegalStateException {
+        private FundingDataUnavailable() {
+            super("Funding data is unavailable");
+        }
+    }
+
+    static List<COSSInvestBean> parseDataset(Reader in) throws IOException {
+        try (CSVParser parser = CSVFormat.RFC4180.parse(in)) {
+            Iterator<CSVRecord> rows = parser.iterator();
+            if (!rows.hasNext() || !HEADER.equals(rows.next().toList())) {
+                throw new IllegalArgumentException("Invalid funding CSV header");
+            }
+            List<COSSInvestBean> result = new ArrayList<>();
+            Set<Integer> ids = new HashSet<>();
+            while (rows.hasNext()) {
+                CSVRecord row = rows.next();
+                COSSInvestBean investment = investment(row);
+                if (!ids.add(investment.getId())) {
+                    throw new IllegalArgumentException("Duplicate funding ID at record " + row.getRecordNumber());
+                }
+                result.add(investment);
+            }
+            if (result.isEmpty()) {
+                throw new IllegalArgumentException("Funding CSV has no data records");
+            }
+            return List.copyOf(result);
+        }
+    }
+
+    public COSSInvestBean convertFromCSV(String csvLine) throws IOException {
+        try (CSVParser parser = CSVFormat.RFC4180.parse(new StringReader(csvLine))) {
+            List<CSVRecord> records = parser.getRecords();
+            if (records.size() != 1) {
+                throw new IllegalArgumentException("Expected one funding record");
+            }
+            return investment(records.get(0));
+        }
+    }
+
+    private static COSSInvestBean investment(CSVRecord row) {
+        if (row.size() != HEADER.size()) {
+            throw new IllegalArgumentException("Wrong column count at funding record " + row.getRecordNumber());
+        }
+        try {
+            COSSInvestBean value = new COSSInvestBean();
+            value.setId(Integer.parseInt(row.get(0)));
+            value.setCompany(text(row.get(1), 255));
+            value.setRepository(text(row.get(2), 255));
+            value.setStage(COSSInvestBean.Stage.valueOf(row.get(3)));
+            // The database stores DECIMAL(10,2). Bound the source representation before scaling.
+            if (!row.get(4).matches("[0-9]{1,8}([.][0-9]{1,2})?")) {
+                throw new IllegalArgumentException();
+            }
+            value.setRoundSize(new BigDecimal(row.get(4)));
+            value.setYear(Year.parse(row.get(5)));
+            value.setMonth(Integer.parseInt(row.get(6)));
+            if (value.getId() < 1 || value.getMonth() < 1 || value.getMonth() > 12
+                    || value.getYear().getValue() < 1901 || value.getYear().getValue() > 2155) {
+                throw new IllegalArgumentException();
+            }
+            value.setLeadInvestor(text(row.get(7), 255));
+            value.setHasRepo(flag(row.get(8)));
+            value.setHasGithub(flag(row.get(9)));
+            value.setGithubName(text(row.get(10), 255));
+            LocalDateTime date = LocalDateTime.parse(row.get(11), DATE);
+            if (date.getYear() < 1000 || date.getYear() > 9999) {
+                throw new IllegalArgumentException();
+            }
+            value.setDate(Date.from(date.atZone(ZoneId.systemDefault()).toInstant()));
+            value.setLink(text(row.get(12), 1024));
+            return value;
+        } catch (IllegalArgumentException | java.time.DateTimeException e) {
+            throw new IllegalArgumentException("Invalid field at funding record " + row.getRecordNumber());
+        }
+    }
+
+    private static String text(String value, int limit) {
+        if (value.codePointCount(0, value.length()) > limit) {
+            throw new IllegalArgumentException();
+        }
+        return value;
+    }
+
+    private static boolean flag(String value) {
+        return switch (value) {
+            case "1" -> true;
+            case "0" -> false;
+            default -> throw new IllegalArgumentException();
+        };
     }
 }

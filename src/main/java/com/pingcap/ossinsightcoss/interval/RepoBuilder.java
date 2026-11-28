@@ -40,7 +40,7 @@ public class RepoBuilder {
             Collections.shuffle(investBeanList);
             refreshRepoNameStack.addAll(
                     investBeanList.stream()
-                            .filter(o -> o.getHasGithub() && o.getHasRepo())
+                            .filter(o -> Boolean.TRUE.equals(o.getHasGithub()) && Boolean.TRUE.equals(o.getHasRepo()))
                             .map(COSSInvestBean::getGithubName)
                             .collect(Collectors.toSet())
             );

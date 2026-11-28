@@ -2,9 +2,16 @@
   "name": "ossinsight-coss",
   "script": "/usr/bin/java",
   "args": [
-    "-jar",
     "-Dspring.config.location=/home/ubuntu/config/application.yaml",
-    "target/ossinsight-coss-0.0.1-SNAPSHOT.jar"
+    "-jar",
+    "target/ossinsight-coss-0.0.1-SNAPSHOT.jar",
+    "--server.port=8443",
+    "--server.ssl.enabled=true",
+    "--server.ssl.enabled-protocols=TLSv1.2,TLSv1.3",
+    "--server.ssl.certificate=file:/home/ubuntu/config/tls/fullchain.pem",
+    "--server.ssl.certificate-private-key=file:/home/ubuntu/config/tls/privkey.pem",
+    "--server.forward-headers-strategy=NONE",
+    "--server.compression.enabled=false"
   ],
   "exec_interpreter": "",
   "exec_mode": "fork"

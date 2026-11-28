@@ -20,6 +20,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import org.springframework.http.ResponseEntity;
+import com.pingcap.ossinsightcoss.dao.COSSInvestBean;
+
 import java.util.List;
 
 /**
@@ -35,7 +38,11 @@ public class ConfigController {
     ConvertUtil convertUtil;
 
     @GetMapping("/coss-invest")
-    public Object getConfig() throws Exception {
-        return convertUtil.readCOSSInvestBean();
+    public ResponseEntity<List<COSSInvestBean>> getConfig() {
+        try {
+            return ResponseEntity.ok(convertUtil.readCOSSInvestBean());
+        } catch (ConvertUtil.FundingDataUnavailable e) {
+            return ResponseEntity.status(503).build();
+        }
     }
 }

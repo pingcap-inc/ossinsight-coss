@@ -15,9 +15,13 @@
 package com.pingcap.ossinsightcoss.controller;
 
 import com.pingcap.ossinsightcoss.dao.COSSInvestRepository;
+import com.pingcap.ossinsightcoss.dao.COSSInvestBean;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -33,7 +37,12 @@ public class COSSController {
     COSSInvestRepository cossInvestRepository;
 
     @GetMapping("/all")
-    public Object getAll() {
-        return cossInvestRepository.findAll();
+    public List<COSSInvestBean> getAll(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = ExportPage.DEFAULT_SIZE) int size,
+            HttpServletResponse response) {
+        var slice = cossInvestRepository.findAllBy(ExportPage.request(page, size, "id"));
+        ExportPage.addNextLink(response, slice);
+        return slice.getContent();
     }
 }

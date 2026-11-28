@@ -14,6 +14,8 @@
 
 package com.pingcap.ossinsightcoss.dao;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -29,6 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Repository
 public interface COSSDevMonthlyRepository extends JpaRepository<COSSDevMonthlyBean, Long> {
+    Slice<COSSDevMonthlyBean> findAllBy(Pageable pageable);
+
     @Modifying
     @Transactional
     @Query(value = """
