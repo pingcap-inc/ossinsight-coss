@@ -4,11 +4,23 @@ COSS VC Data and OSSInsight Cross Analysis
 
 ## Update COSS VC Data
 
-Just update [this table](src/main/resources/data/coss_invest.csv) in a PR. If this PR merged, data will update automatically.
+Submit changes to [the funding CSV](src/main/resources/data/coss_invest.csv) in a reviewed PR. Startup imports new IDs. Corrections and withdrawals require the reconciliation step below.
 
 The build validates the complete funding CSV before packaging. Keep the column header and use unique positive IDs. Quote fields containing commas, quotes or line breaks with standard CSV quoting. Dates use `yyyy-MM-dd HH:mm:ss`. A malformed or unavailable dataset disables funding import for that release. The config endpoint returns HTTP 503 and existing database-backed endpoints continue serving the last imported data.
 
-Technically, we used some CD pipelines on a server. So, updating this table is enough to let data updated.
+### Reconcile a reviewed funding change
+
+Use the funding CSV from the last reconciled release as BEFORE.csv and the reviewed target release as AFTER.csv. Check their commit IDs against the deployment record. Drain older application versions before applying a withdrawal so they cannot restore a removed row at startup. Take a recoverable database backup. Use the same JVM timezone as the importer. The maintenance command opens its own connection without starting HTTP or scheduled imports.
+
+Set `COSS_DB_HOST`, `COSS_DB_PORT` (default 4000), `COSS_DB_NAME`, `COSS_DB_USERNAME` and `COSS_DB_PASSWORD`. The JDBC client requires verified TLS using the JVM trust store. Plan needs SELECT. Apply needs SELECT, INSERT, UPDATE and DELETE on the funding table. Scope these privileges to the maintenance account.
+
+```bash
+java -jar target/ossinsight-coss-0.0.1-SNAPSHOT.jar reconcile-funding plan BEFORE.csv AFTER.csv
+# After reviewing the IDs and actions:
+java -jar target/ossinsight-coss-0.0.1-SNAPSHOT.jar reconcile-funding apply BEFORE.csv AFTER.csv
+```
+
+The plan prints proposed actions and IDs. Apply rechecks the live values while holding row locks and commits one transaction. A conflicting row aborts all changes. An already-applied change is skipped. Rows outside the reviewed change remain untouched. Preserve the command output with the release record and rerun the plan to verify zero changes. To revert, review a plan with the two snapshots reversed.
 
 ## Configuration
 
