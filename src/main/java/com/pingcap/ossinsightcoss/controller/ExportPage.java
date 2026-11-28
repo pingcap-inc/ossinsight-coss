@@ -33,7 +33,7 @@ final class ExportPage {
     static <T> void writeCsv(HttpServletResponse response, Slice<T> slice, String filename,
             String header, Function<T, String> toLine) throws IOException {
         addNextLink(response, slice);
-        response.setContentType("application/octet-stream");
+        response.setContentType("text/csv");
         response.setCharacterEncoding("UTF-8");
         response.setHeader("Content-Disposition", "attachment;filename=" + filename);
         var writer = response.getWriter();

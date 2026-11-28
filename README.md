@@ -22,20 +22,24 @@ Do not commit `application.yaml` or any token.
 
 HTTP access and committed funding imports are written to the `coss.audit` logger. An HTTP event includes the server route, method, peer address, operator authentication outcome and HTTP status. Unknown paths share the label `unmatched`. Keep the standard log timestamp enabled and forward these logs to the deployment’s access-controlled log store. The peer may be the reverse proxy, and the configured shared operator credential identifies a role. Restrict access and retention according to the deployment’s policy.
 
-To trigger a monthly data refresh manually:
+The PM2 launcher requires HTTPS on port 8443. Install a certificate chain valid for the service hostname and its matching PKCS#8 key in `/home/ubuntu/config/tls/fullchain.pem` and `privkey.pem`. Restrict key access to the service account. Restart after renewal. Both PM2 and direct launches bind to loopback by default. Set `server.address` in the external application configuration only when a dedicated public HTTPS listener is intended. Before moving consumers from the previous HTTP listener, validate the certificate and a normal export from the new endpoint. Missing TLS material aborts production startup.
+
+Set `COSS_BASE_URL` to the verified HTTPS service URL. To trigger a monthly data refresh manually:
 
 ```bash
-curl -X POST -H "X-Admin-Token: $COSS_ADMIN_TOKEN" http://localhost:8080/manually
+curl --proto '=https' -X POST -H "X-Admin-Token: $COSS_ADMIN_TOKEN" "${COSS_BASE_URL:?Set the HTTPS service URL}/manually"
 ```
 
 ## Data Visualize and Output
 
 - [Dashboard](https://meta.gharchive.live/public/dashboard/edb8aa5b-2c4e-465d-8aec-541594df5b83)
-- [COSS VC Data (JSON)](http://50.112.156.107:8080/coss/all)
-- [COSS Daily GitHub Data (CSV)](http://50.112.156.107:8080/daily/csv)
-- [COSS Monthly GitHub Data (CSV)](http://50.112.156.107:8080/monthly/csv)
+- Funding (JSON) at `/coss/all`
+- Daily GitHub data (CSV) at `/daily/csv`
+- Monthly GitHub data (CSV) at `/monthly/csv`
 
 The funding JSON and daily/monthly CSV exports accept zero-based `page` and
 `size` parameters. The default is 500 rows and the maximum is 1,000. Follow
 the HTTP `Link` header with relation `next` to retrieve subsequent pages.
 Rows are ordered by their primary key. Each CSV page includes its header.
+
+The three paginated exports include a SHA-256 `Content-Digest` for the response body. Compare the digest after fetching through authenticated HTTPS. Keep response transformations disabled in downstream proxies or recompute the digest for the bytes the proxy sends.

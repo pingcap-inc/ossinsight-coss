@@ -9,7 +9,11 @@ import org.springframework.data.domain.Sort;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.security.MessageDigest;
+import java.util.Base64;
 import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,7 +33,7 @@ class ExportPageTest {
         daily.cossDevDailyRepository = days;
         var monthly = new COSSDevMonthlyController();
         monthly.cossDevMonthlyRepository = months;
-        mvc = MockMvcBuilders.standaloneSetup(json, daily, monthly).build();
+        mvc = MockMvcBuilders.standaloneSetup(json, daily, monthly).addFilters(new TransportHeaders()).build();
     }
 
     @Test
@@ -61,6 +65,31 @@ class ExportPageTest {
         verify(days).findAllBy(dayRequest);
         verify(months).findAllBy(monthRequest);
         verifyNoMoreInteractions(days, months);
+    }
+
+    @Test
+    void digestsCoverTheExactBytesOfEachExportAndHstsRequiresTls() throws Exception {
+        var request = PageRequest.of(0, 500, Sort.by("id"));
+        var row = new COSSInvestBean();
+        row.setId(1);
+        row.setCompany("Société");
+        when(investments.findAllBy(request)).thenReturn(new SliceImpl<>(List.of(row), request, false));
+        when(days.findAllBy(any())).thenReturn(new SliceImpl<>(List.of()));
+        when(months.findAllBy(any())).thenReturn(new SliceImpl<>(List.of()));
+        for (String path : List.of("/coss/all", "/daily/csv", "/monthly/csv")) {
+            var response = mvc.perform(get(path).secure(true)).andExpect(status().isOk())
+                    .andExpect(header().string("Strict-Transport-Security", "max-age=31536000"))
+                    .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                    .andReturn().getResponse();
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(response.getContentAsByteArray());
+            assertEquals("sha-256=:" + Base64.getEncoder().encodeToString(digest) + ":",
+                    response.getHeader("Content-Digest"));
+            if (path.endsWith("/csv")) {
+                assertEquals("text/csv;charset=UTF-8", response.getContentType());
+            }
+        }
+        mvc.perform(get("/coss/all").header("X-Forwarded-Proto", "https"))
+                .andExpect(header().doesNotExist("Strict-Transport-Security"));
     }
 
     @Test
