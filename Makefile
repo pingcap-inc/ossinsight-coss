@@ -15,7 +15,7 @@
 .PHONY: build start restart stop
 
 build:
-	mvn clean package -DskipTests
+	mvn clean package -Dtest=FundingCsvTest
 
 start:
 	pm2 start pm2.json

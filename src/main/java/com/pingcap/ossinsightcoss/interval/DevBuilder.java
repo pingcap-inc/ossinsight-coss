@@ -20,7 +20,9 @@ import com.pingcap.ossinsightcoss.dao.COSSInvestBean;
 import com.pingcap.ossinsightcoss.dao.COSSInvestRepository;
 import com.pingcap.ossinsightcoss.util.ConvertUtil;
 import jakarta.annotation.PostConstruct;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -37,6 +39,7 @@ import java.util.stream.Collectors;
  */
 @Service
 public class DevBuilder {
+    private static final org.slf4j.Logger AUDIT = LoggerFactory.getLogger("coss.audit");
     Logger logger = Logger.getLogger(DevBuilder.class.getName());
 
     @Autowired
@@ -56,10 +59,15 @@ public class DevBuilder {
     Stack<String> refreshRepoNameStack = new Stack<>();
 
     @PostConstruct
-    public void buildDevDailyOfRepo() throws Exception {
+    public void buildDevDailyOfRepo() {
+        List<COSSInvestBean> investListInCSV;
+        try {
+            investListInCSV = convertUtil.readCOSSInvestBean();
+        } catch (ConvertUtil.FundingDataUnavailable e) {
+            return;
+        }
         Set<Integer> investIDSetInDatabase = cossInvestRepository.findAll().stream()
                 .map(COSSInvestBean::getId).collect(Collectors.toSet());
-        List<COSSInvestBean> investListInCSV = convertUtil.readCOSSInvestBean();
         List<COSSInvestBean> needAdd = new LinkedList<>();
 
         for (COSSInvestBean investCSV : investListInCSV) {
@@ -67,9 +75,21 @@ public class DevBuilder {
                 needAdd.add(investCSV);
             }
         }
-        cossInvestRepository.saveAll(needAdd);
+        try {
+            cossInvestRepository.saveAll(needAdd);
+        } catch (DataAccessException e) {
+            AUDIT.warn("event=funding_import outcome=failed attempted={}", needAdd.size());
+            throw e;
+        }
+        // saveAll completes its repository transaction before the startup import returns here.
+        // Keep each audit event bounded and include only database identifiers.
+        List<Integer> inserted = needAdd.stream().map(COSSInvestBean::getId).toList();
+        for (int start = 0; start < inserted.size(); start += 100) {
+            AUDIT.info("event=funding_insert outcome=committed ids={}",
+                    inserted.subList(start, Math.min(start + 100, inserted.size())));
+        }
         Set<String> needTransfer = needAdd.stream()
-                .filter(o -> o.getHasGithub() && o.getHasRepo() &&
+                .filter(o -> Boolean.TRUE.equals(o.getHasGithub()) && Boolean.TRUE.equals(o.getHasRepo()) &&
                         o.getCompany() != null && !o.getCompany().isEmpty() &&
                         o.getGithubName() != null && !o.getGithubName().isEmpty())
                 .map(COSSInvestBean::getGithubName)
@@ -140,7 +160,7 @@ public class DevBuilder {
 
     public List<COSSInvestBean> getRefreshRepoList() {
         List<COSSInvestBean> refreshList = cossInvestRepository.findAll().stream().filter(
-                o -> o.getHasGithub() && o.getHasRepo() &&
+                o -> Boolean.TRUE.equals(o.getHasGithub()) && Boolean.TRUE.equals(o.getHasRepo()) &&
                         o.getCompany() != null && !o.getCompany().isEmpty() &&
                         o.getGithubName() != null && !o.getGithubName().isEmpty()
         ).collect(Collectors.toList());

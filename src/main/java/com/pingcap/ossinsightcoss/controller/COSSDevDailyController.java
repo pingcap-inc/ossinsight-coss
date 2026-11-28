@@ -16,15 +16,14 @@ package com.pingcap.ossinsightcoss.controller;
 
 import com.pingcap.ossinsightcoss.dao.COSSDevDailyBean;
 import com.pingcap.ossinsightcoss.dao.COSSDevDailyRepository;
-import com.pingcap.ossinsightcoss.util.FileUtil;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
-import java.util.stream.Collectors;
 
 /**
  * COSSDevDailyController
@@ -37,15 +36,14 @@ import java.util.stream.Collectors;
 public class COSSDevDailyController {
     @Autowired
     COSSDevDailyRepository cossDevDailyRepository;
-    @Autowired
-    FileUtil fileUtil;
 
     @GetMapping("/csv")
-    public void getCSV(HttpServletResponse response) throws IOException {
-        String csvContent = cossDevDailyRepository.findAll()
-                .stream().map(COSSDevDailyBean::toCSVLine)
-                .collect(Collectors.joining("\n"));
-        csvContent = COSSDevDailyBean.getCSVHeader() + "\n" + csvContent;
-        fileUtil.returnFile(response, "daily.csv", csvContent);
+    public void getCSV(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = ExportPage.DEFAULT_SIZE) int size,
+            HttpServletResponse response) throws IOException {
+        var slice = cossDevDailyRepository.findAllBy(ExportPage.request(page, size, "githubName", "eventDay"));
+        ExportPage.writeCsv(response, slice, "daily.csv",
+                COSSDevDailyBean.getCSVHeader(), COSSDevDailyBean::toCSVLine);
     }
 }

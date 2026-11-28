@@ -1,6 +1,8 @@
 package com.pingcap.ossinsightcoss.controller;
 
 import com.pingcap.ossinsightcoss.Config;
+import com.pingcap.ossinsightcoss.audit.HttpAuditFilter;
+import jakarta.servlet.http.HttpServletRequest;
 import com.pingcap.ossinsightcoss.interval.DevBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -26,7 +28,8 @@ public class ManuallyController {
     // Refreshing runs heavy queries on every tracked repo, so it is disabled
     // unless coss.admin-token is configured and sent as the X-Admin-Token header.
     @PostMapping
-    public ResponseEntity<String> refresh(@RequestHeader(value = "X-Admin-Token", required = false) String token) {
+    public ResponseEntity<String> refresh(@RequestHeader(value = "X-Admin-Token", required = false) String token,
+                                          HttpServletRequest request) {
         String adminToken = config.getAdminToken();
         if (adminToken == null || adminToken.isEmpty() || token == null ||
                 !MessageDigest.isEqual(adminToken.getBytes(StandardCharsets.UTF_8),
@@ -34,6 +37,7 @@ public class ManuallyController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Forbidden");
         }
 
+        request.setAttribute(HttpAuditFilter.OPERATOR_ATTRIBUTE, true);
         devBuilder.addDevMonthlyDataTaskToStack();
         return ResponseEntity.ok("Done");
     }
